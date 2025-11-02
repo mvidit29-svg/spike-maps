@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Spike Map App</title>
+<style>
+canvas { border:1px solid black; }
+body { font-family: Arial; padding: 20px; }
+</style>
+</head>
+<body>
+<h1>Spike Map App</h1>
+
+<button onclick="connectSpike()">Connect to Spike</button>
+<br><br>
+
+<canvas id="mapCanvas" width="800" height="600"></canvas>
+<br>
+
+<input type="text" id="roomName" placeholder="Enter room name">
+<button onclick="renameRoom()">Rename Room</button>
+<br>
+<select id="currentLocation"></select>
+<select id="destination"></select>
+<button onclick="goToRoom()">Go</button>
+
+<script>
+let spikeDevice, spikeServer, spikeCharacteristic;
+let walls = [], rooms = {};
+
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+
+// Simple manual wall drawing
+canvas.addEventListener('click', (e)=>{
+let rect = canvas.getBoundingClientRect();
+let x = e.clientX - rect.left;
+let y = e.clientY - rect.top;
+walls.push({x,y});
+drawWalls();
+});
+
+function drawWalls(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle = 'black';
+walls.forEach(pt=>{
+ctx.beginPath();
+ctx.arc(pt.x, pt.y, 4, 0, 2*Math.PI);
+ctx.fill();
+});
+}
+
+// Room rename
+function renameRoom(){
+let name = document.getElementById('roomName').value;
+if(!name) return;
+let id = prompt("Enter room ID for this label");
+if(id){
+rooms[id] = name;
+updateSelects();
+}
+}
+
+function updateSelects(){
+let current = document.getElementById('currentLocation');
+let dest = document.getElementById('destination');
+current.innerHTML = ''; dest.innerHTML = '';
+for(let id in rooms){
+let opt1 = document.createElement('option'); opt1.value=id; opt1.text=rooms[id]; current.add(opt1);
+let opt2 = document.createElement('option'); opt2.value=id; opt2.text=rooms[id]; dest.add(opt2);
+}
+}
+
+// Mock BLE connection
+async function connectSpike(){
+try{
+spikeDevice = await navigator.bluetooth.requestDevice({
+filters:[{namePrefix:'SPIKE'}],
+optionalServices:['00001623-1212-efde-1623-785feabcd123']
+});
+spikeServer = await spikeDevice.gatt.connect();
+const service = await spikeServer.getPrimaryService('00001623-1212-efde-1623-785feabcd123');
+spikeCharacteristic = await service.getCharacteristic('00001624-1212-efde-1623-785feabcd123');
+await spikeCharacteristic.startNotifications();
+spikeCharacteristic.addEventListener('characteristicvaluechanged', e=>{
+console.log("Data from Spike:", e);
+});
+alert("Connected to Spike!");
+}catch(e){ alert("Could not connect to Spike: "+e);}
+}
+
+async function goToRoom(){
+let from = document.getElementById('currentLocation').value;
+let to = document.getElementById('destination').value;
+if(!spikeCharacteristic){
+alert("Spike not connected");
+return;
+}
+const msg = JSON.stringify({type:'goto', from, to});
+await spikeCharacteristic.writeValue(new TextEncoder().encode(msg));
+alert("Command sent!");
+}
+</script>
+</body>
+</html>
